@@ -1,699 +1,854 @@
 
-
 <!DOCTYPE html>
-
-<html>
-
+<html lang="en">
 <head>
-
 <meta charset="UTF-8">
-
-<meta name="viewport" content="width=device-width,initial-scale=1">
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CubeLab VR</title>
 
 <style>
-
-body {margin:0;overflow:hidden;background:#111;font-family:Arial}
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #111;
+    font-family: Arial, sans-serif;
+}
 
 #menu {
-
- position:fixed;inset:0;background:#101820;
-
- color:white;display:flex;align-items:center;
-
- justify-content:center;flex-direction:column;
-
- z-index:5;text-align:center;
-
+    position: fixed;
+    inset: 0;
+    background: #101820;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    z-index: 10;
+    text-align: center;
 }
 
-h1 {font-size:42px}
+#menu h1 {
+    font-size: 48px;
+    color: #398fff;
+}
 
-p {color:#aaa}
+#menu button, #reset {
+    padding: 14px 25px;
+    background: #2788ff;
+    color: white;
+    border: 0;
+    border-radius: 8px;
+    font-size: 18px;
+}
 
 #status {
-
- position:fixed;top:10px;left:10px;
-
- color:white;background:#111b;padding:10px;
-
- border-radius:8px;z-index:2;pointer-events:none;
-
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    padding: 10px;
+    color: white;
+    background: #111b;
+    border-radius: 8px;
+    z-index: 2;
+    pointer-events: none;
 }
 
-button {
-
- padding:15px 28px;background:#2788ff;
-
- color:white;border:0;border-radius:8px;
-
- font-size:18px;
-
+#reset {
+    position: fixed;
+    bottom: 15px;
+    right: 15px;
+    z-index: 3;
+    font-size: 14px;
 }
-
 </style>
-
 </head>
 
 <body>
 
 <div id="menu">
-
-<h1>CubeLab VR</h1>
-
-<p>Quest 1 Physics Sandbox</p>
-
-<p>Grab objects using the controller grip buttons.</p>
-
-<button id="start">ENTER VR</button>
-
+    <h1>CubeLab VR</h1>
+    <p>Quest 1 Physics Sandbox</p>
+    <p>Grab objects with your mitten hands!</p>
+    <button id="start">ENTER VR</button>
+    <p id="error"></p>
 </div>
 
-<div id="status">CubeLab VR | Waiting for VR</div>
+<div id="status">CubeLab VR | Not connected</div>
+<button id="reset">RESET OBJECTS</button>
 
 <script type="module">
 
 import * as THREE from
-
 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
-import { VRButton } from
-
-'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/webxr/VRButton.js';
-
 import * as CANNON from
-
 'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
 
+
+// =====================================
 // SCENE
+// =====================================
 
 const scene = new THREE.Scene();
 
-scene.background = new THREE.Color(0x222b38);
+scene.background = new THREE.Color(0x202b38);
 
 const camera = new THREE.PerspectiveCamera(
-
- 75, innerWidth/innerHeight, 0.05, 70
-
+    75,
+    innerWidth / innerHeight,
+    0.05,
+    80
 );
 
 const renderer = new THREE.WebGLRenderer({
-
- antialias:false,
-
- powerPreference:"high-performance"
-
+    antialias: false,
+    powerPreference: "high-performance"
 });
 
-renderer.setSize(innerWidth,innerHeight);
-
+renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(1);
-
-renderer.xr.enabled=true;
-
+renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 
 document.body.appendChild(renderer.domElement);
 
-// LIGHTS
 
-scene.add(new THREE.HemisphereLight(0xffffff,0x555566,2));
+// =====================================
+// LIGHTING
+// =====================================
 
-const light = new THREE.DirectionalLight(0xffffff,2);
+scene.add(
+    new THREE.HemisphereLight(
+        0xffffff,
+        0x555566,
+        1.8
+    )
+);
 
-light.position.set(4,10,5);
+const light = new THREE.DirectionalLight(
+    0xffffff,
+    2
+);
 
+light.position.set(5, 10, 5);
 scene.add(light);
 
-// VR PLAYER
+
+// =====================================
+// PLAYER
+// =====================================
 
 const rig = new THREE.Group();
 
 rig.add(camera);
-
 scene.add(rig);
 
-camera.position.set(0,1.65,0);
+camera.position.set(0, 1.65, 0);
 
-// PHYSICS
+// Cube body
+const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 0.7, 0.32),
+    new THREE.MeshStandardMaterial({
+        color: 0x3498db
+    })
+);
+
+body.position.set(0, -0.58, -0.12);
+camera.add(body);
+
+
+// =====================================
+// PHYSICS WORLD
+// =====================================
 
 const world = new CANNON.World({
-
- gravity:new CANNON.Vec3(0,-9.82,0)
-
+    gravity: new CANNON.Vec3(0, -9.82, 0)
 });
 
 world.broadphase = new CANNON.SAPBroadphase(world);
-
 world.allowSleep = true;
+world.solver.iterations = 8;
 
+
+// =====================================
 // FLOOR
+// =====================================
 
 const floor = new THREE.Mesh(
-
- new THREE.BoxGeometry(30,0.2,30),
-
- new THREE.MeshStandardMaterial({color:0x515c68})
-
+    new THREE.BoxGeometry(30, 0.2, 30),
+    new THREE.MeshStandardMaterial({
+        color: 0x515c68
+    })
 );
 
-floor.position.y=-0.1;
-
+floor.position.y = -0.1;
 scene.add(floor);
 
 const floorBody = new CANNON.Body({
-
- mass:0,
-
- shape:new CANNON.Box(new CANNON.Vec3(15,.1,15)),
-
- position:new CANNON.Vec3(0,-.1,0)
-
+    mass: 0,
+    shape: new CANNON.Box(
+        new CANNON.Vec3(15, 0.1, 15)
+    ),
+    position: new CANNON.Vec3(0, -0.1, 0)
 });
 
 world.addBody(floorBody);
 
+
+// =====================================
 // WALLS
+// =====================================
 
-function wall(x,y,z,sx,sy,sz) {
+function createWall(x, y, z, sx, sy, sz) {
 
- const mesh = new THREE.Mesh(
+    const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(sx, sy, sz),
+        new THREE.MeshStandardMaterial({
+            color: 0x667789
+        })
+    );
 
-  new THREE.BoxGeometry(sx,sy,sz),
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
 
-  new THREE.MeshStandardMaterial({color:0x687789})
+    const physics = new CANNON.Body({
+        mass: 0,
+        shape: new CANNON.Box(
+            new CANNON.Vec3(sx / 2, sy / 2, sz / 2)
+        ),
+        position: new CANNON.Vec3(x, y, z)
+    });
 
- );
-
- mesh.position.set(x,y,z);
-
- scene.add(mesh);
-
- const body = new CANNON.Body({
-
-  mass:0,
-
-  shape:new CANNON.Box(
-
-   new CANNON.Vec3(sx/2,sy/2,sz/2)
-
-  ),
-
-  position:new CANNON.Vec3(x,y,z)
-
- });
-
- world.addBody(body);
-
+    world.addBody(physics);
 }
 
-wall(0,2,-10,20,4,.3);
+createWall(0, 2, -10, 20, 4, 0.3);
+createWall(-10, 2, 0, 0.3, 4, 20);
+createWall(10, 2, 0, 0.3, 4, 20);
+createWall(0, 2, 10, 20, 4, 0.3);
 
-wall(-10,2,0,.3,4,20);
 
-wall(10,2,0,.3,4,20);
+// =====================================
+// PHYSICS OBJECTS
+// =====================================
 
-// CUBE CHARACTER BODY
+const objects = [];
 
-const bodyMesh = new THREE.Mesh(
+function createObject(x, y, z, type = "box") {
 
- new THREE.BoxGeometry(.45,.65,.3),
+    let mesh;
+    let shape;
 
- new THREE.MeshStandardMaterial({color:0x3498db})
+    if (type === "ball") {
 
-);
+        mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.3, 12, 10),
+            new THREE.MeshStandardMaterial({
+                color: 0xffa12b
+            })
+        );
 
-scene.add(bodyMesh);
+        shape = new CANNON.Sphere(0.3);
 
-// OBJECTS
+    } else {
 
-const objects=[];
+        mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.5, 0.5, 0.5),
+            new THREE.MeshStandardMaterial({
+                color: 0xe74c3c
+            })
+        );
 
-function createObject(x,y,z,type='box') {
+        shape = new CANNON.Box(
+            new CANNON.Vec3(0.25, 0.25, 0.25)
+        );
+    }
 
- let mesh,shape;
+    scene.add(mesh);
 
- if(type==='ball') {
+    const physics = new CANNON.Body({
+        mass: 1,
+        shape: shape,
+        position: new CANNON.Vec3(x, y, z),
+        linearDamping: 0.05,
+        angularDamping: 0.1
+    });
 
-  mesh = new THREE.Mesh(
+    world.addBody(physics);
 
-   new THREE.SphereGeometry(.25,12,10),
+    const item = {
+        mesh: mesh,
+        physics: physics,
+        start: new CANNON.Vec3(x, y, z)
+    };
 
-   new THREE.MeshStandardMaterial({color:0xffa12b})
+    objects.push(item);
 
-  );
-
-  shape = new CANNON.Sphere(.25);
-
- } else {
-
-  mesh = new THREE.Mesh(
-
-   new THREE.BoxGeometry(.5,.5,.5),
-
-   new THREE.MeshStandardMaterial({color:0xe74c3c})
-
-  );
-
-  shape = new CANNON.Box(new CANNON.Vec3(.25,.25,.25));
-
- }
-
- mesh.castShadow=true;
-
- scene.add(mesh);
-
- const physics = new CANNON.Body({
-
-  mass:1,
-
-  shape,
-
-  position:new CANNON.Vec3(x,y,z),
-
-  linearDamping:.08,
-
-  angularDamping:.1
-
- });
-
- world.addBody(physics);
-
- const item={mesh,physics};
-
- objects.push(item);
-
- return item;
-
+    return item;
 }
 
-for(let i=0;i<14;i++) {
 
- createObject(
+// Spawn objects
 
-  (Math.random()-.5)*5,
+for (let i = 0; i < 15; i++) {
 
-  1+Math.random()*3,
-
-  -2-Math.random()*5,
-
-  i%3===0?'ball':'box'
-
- );
-
+    createObject(
+        (Math.random() - 0.5) * 6,
+        1 + Math.random() * 3,
+        -2 - Math.random() * 6,
+        i % 3 === 0 ? "ball" : "box"
+    );
 }
 
-// VR HANDS
 
-const hands=[];
+// =====================================
+// MITTEN HAND MODEL
+// =====================================
+
+function createMitten(index) {
+
+    const group = new THREE.Group();
+
+    const blue = new THREE.MeshStandardMaterial({
+        color: 0x168fe5,
+        roughness: 0.8
+    });
+
+    const cuffMaterial = new THREE.MeshStandardMaterial({
+        color: 0x345cff,
+        roughness: 0.8
+    });
+
+    // Mitten shape
+
+    const shape = new THREE.Shape();
+
+    shape.moveTo(-0.19, -0.18);
+
+    shape.lineTo(-0.20, 0.20);
+
+    shape.bezierCurveTo(
+        -0.22, 0.48,
+        -0.10, 0.58,
+        0.06, 0.58
+    );
+
+    shape.bezierCurveTo(
+        0.23, 0.58,
+        0.29, 0.43,
+        0.27, 0.20
+    );
+
+    shape.lineTo(0.25, -0.05);
+
+    // Thumb
+
+    shape.bezierCurveTo(
+        0.39, 0.12,
+        0.53, 0.02,
+        0.48, -0.12
+    );
+
+    shape.lineTo(0.28, -0.35);
+    shape.lineTo(-0.15, -0.35);
+    shape.closePath();
+
+    const geometry = new THREE.ExtrudeGeometry(
+        shape,
+        {
+            depth: 0.12,
+            bevelEnabled: true,
+            bevelSegments: 2,
+            bevelSize: 0.025,
+            bevelThickness: 0.025
+        }
+    );
+
+    const mitten = new THREE.Mesh(
+        geometry,
+        blue
+    );
+
+    mitten.position.z = -0.06;
+    group.add(mitten);
+
+    // Black outline
+
+    const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geometry),
+        new THREE.LineBasicMaterial({
+            color: 0x080808
+        })
+    );
+
+    edges.position.copy(mitten.position);
+    group.add(edges);
+
+    // Blue wrist cuff
+
+    const cuff = new THREE.Mesh(
+        new THREE.BoxGeometry(0.40, 0.20, 0.18),
+        cuffMaterial
+    );
+
+    cuff.position.set(0, -0.38, 0);
+    group.add(cuff);
+
+    // Cuff decoration
+
+    for (let i = 0; i < 3; i++) {
+
+        const line = new THREE.Mesh(
+            new THREE.BoxGeometry(0.32, 0.012, 0.19),
+            new THREE.MeshBasicMaterial({
+                color: 0x101010
+            })
+        );
+
+        line.position.set(
+            0,
+            -0.34 - i * 0.055,
+            0
+        );
+
+        group.add(line);
+    }
+
+    // Turn the palm forward
+
+    group.rotation.x = -Math.PI / 2;
+
+    // Mirror left hand
+
+    if (index === 0) {
+        group.scale.x = -1;
+    }
+
+    return group;
+}
+
+
+// =====================================
+// VR CONTROLLERS
+// =====================================
+
+const hands = [];
 
 function makeHand(index) {
 
- const controller=renderer.xr.getController(index);
+    const controller = renderer.xr.getController(index);
 
- const grip=renderer.xr.getControllerGrip(index);
+    const grip = renderer.xr.getControllerGrip(index);
 
- const handMesh=new THREE.Mesh(
+    const mitten = createMitten(index);
 
-  new THREE.BoxGeometry(.16,.16,.16),
+    grip.add(mitten);
 
-  new THREE.MeshStandardMaterial({
+    scene.add(controller);
+    scene.add(grip);
 
-   color:index===0?0x35e8a0:0xffc247,
+    const hand = {
 
-   roughness:.7
+        controller: controller,
+        grip: grip,
+        mitten: mitten,
 
-  })
+        held: null,
 
- );
+        previous: new THREE.Vector3(),
 
- grip.add(handMesh);
+        velocity: new THREE.Vector3(),
 
- scene.add(controller);
+        hasPrevious: false,
 
- scene.add(grip);
+        ready: false
+    };
 
- const hand={
+    controller.addEventListener(
+        'connected',
+        () => {
+            hand.ready = true;
+        }
+    );
 
-  controller,
+    controller.addEventListener(
+        'disconnected',
+        () => {
 
-  grip,
+            hand.ready = false;
+            hand.hasPrevious = false;
 
-  mesh:handMesh,
+            if (hand.held) {
+                release(hand);
+            }
+        }
+    );
 
-  held:null,
+    controller.addEventListener(
+        'squeezestart',
+        () => grab(hand)
+    );
 
-  previous:new THREE.Vector3(),
+    controller.addEventListener(
+        'squeezeend',
+        () => release(hand)
+    );
 
-  velocity:new THREE.Vector3(),
-
-  ready:false
-
- };
-
- controller.addEventListener('connected',()=>{
-
-  hand.ready=true;
-
- });
-
- controller.addEventListener('disconnected',()=>{
-
-  hand.ready=false;
-
-  if(hand.held) release(hand);
-
- });
-
- controller.addEventListener('squeezestart',()=>{
-
-  grab(hand);
-
- });
-
- controller.addEventListener('squeezeend',()=>{
-
-  release(hand);
-
- });
-
- hands.push(hand);
-
- return hand;
-
+    hands.push(hand);
 }
 
 makeHand(0);
-
 makeHand(1);
 
-// GRAB OBJECTS
+
+// =====================================
+// GRABBING
+// =====================================
 
 function grab(hand) {
 
- if(hand.held) return;
+    if (hand.held) return;
 
- const handPos=new THREE.Vector3();
+    hand.grip.updateWorldMatrix(true, false);
 
- hand.grip.getWorldPosition(handPos);
+    const handPosition = new THREE.Vector3();
 
- let closest=null;
+    hand.grip.getWorldPosition(handPosition);
 
- let minDistance=.35;
+    let closest = null;
+    let closestDistance = 0.5;
 
- for(const item of objects) {
+    for (const item of objects) {
 
-  if(hands.some(h=>h!==hand && h.held===item)) continue;
+        // Don't let two hands grab the same object
 
-  const p=item.mesh.position;
+        if (hands.some(h => h !== hand && h.held === item)) {
+            continue;
+        }
 
-  const distance=p.distanceTo(handPos);
+        const distance = item.mesh.position.distanceTo(
+            handPosition
+        );
 
-  if(distance<minDistance) {
+        if (distance < closestDistance) {
 
-   closest=item;
+            closestDistance = distance;
+            closest = item;
+        }
+    }
 
-   minDistance=distance;
+    if (!closest) return;
 
-  }
+    hand.held = closest;
 
- }
+    closest.physics.type = CANNON.Body.KINEMATIC;
 
- if(closest) {
+    closest.physics.updateMassProperties();
 
-  hand.held=closest;
+    closest.physics.velocity.set(0, 0, 0);
 
-  closest.physics.type=CANNON.Body.KINEMATIC;
-
-  closest.physics.updateMassProperties();
-
-  closest.physics.velocity.set(0,0,0);
-
-  closest.physics.angularVelocity.set(0,0,0);
-
- }
-
+    closest.physics.angularVelocity.set(0, 0, 0);
 }
 
+
+// =====================================
 // RELEASE AND THROW
+// =====================================
 
 function release(hand) {
 
- if(!hand.held) return;
+    if (!hand.held) return;
 
- const item=hand.held;
+    const item = hand.held;
 
- item.physics.type=CANNON.Body.DYNAMIC;
+    item.physics.type = CANNON.Body.DYNAMIC;
 
- item.physics.mass=1;
+    item.physics.mass = 1;
 
- item.physics.updateMassProperties();
+    item.physics.updateMassProperties();
 
- item.physics.velocity.set(
+    item.physics.velocity.set(
+        hand.velocity.x * 1.4,
+        hand.velocity.y * 1.4,
+        hand.velocity.z * 1.4
+    );
 
-  hand.velocity.x*1.4,
+    item.physics.wakeUp();
 
-  hand.velocity.y*1.4,
-
-  hand.velocity.z*1.4
-
- );
-
- item.physics.wakeUp();
-
- hand.held=null;
-
+    hand.held = null;
 }
 
-// MOVEMENT
+
+// =====================================
+// VR JOYSTICK MOVEMENT
+// =====================================
 
 function movePlayer(dt) {
 
- const session=renderer.xr.getSession();
+    const session = renderer.xr.getSession();
 
- if(!session) return;
+    if (!session) return;
 
- let inputX=0,inputY=0;
+    let inputX = 0;
+    let inputY = 0;
 
- for(const source of session.inputSources) {
+    for (const source of session.inputSources) {
 
-  if(source.handedness!=='left' || !source.gamepad) continue;
+        if (
+            source.handedness !== "left" ||
+            !source.gamepad
+        ) continue;
 
-  const axes=source.gamepad.axes;
+        const axes = source.gamepad.axes;
 
-  if(axes.length>=4) {
+        if (axes.length >= 4) {
+            inputX = axes[2] || 0;
+            inputY = axes[3] || 0;
+        } else {
+            inputX = axes[0] || 0;
+            inputY = axes[1] || 0;
+        }
+    }
 
-   inputX=axes[2];
+    if (Math.abs(inputX) < 0.15) inputX = 0;
+    if (Math.abs(inputY) < 0.15) inputY = 0;
 
-   inputY=axes[3];
+    const forward = new THREE.Vector3();
 
-  } else {
+    camera.getWorldDirection(forward);
 
-   inputX=axes[0]||0;
+    forward.y = 0;
+    forward.normalize();
 
-   inputY=axes[1]||0;
+    const right = new THREE.Vector3();
 
-  }
+    right.crossVectors(
+        forward,
+        new THREE.Vector3(0, 1, 0)
+    ).normalize();
 
- }
+    const movement = new THREE.Vector3();
 
- if(Math.abs(inputX)<.15) inputX=0;
+    movement.addScaledVector(right, inputX);
 
- if(Math.abs(inputY)<.15) inputY=0;
+    movement.addScaledVector(forward, -inputY);
 
- const head=new THREE.Vector3();
+    if (movement.length() > 0) {
 
- camera.getWorldDirection(head);
+        movement.normalize();
 
- head.y=0;
-
- head.normalize();
-
- const right=new THREE.Vector3()
-
-  .crossVectors(head,new THREE.Vector3(0,1,0))
-
-  .normalize();
-
- const movement=new THREE.Vector3();
-
- movement.addScaledVector(right,inputX);
-
- movement.addScaledVector(head,-inputY);
-
- if(movement.length()>0) {
-
-  movement.normalize();
-
-  rig.position.addScaledVector(movement,2.5*dt);
-
- }
-
+        rig.position.addScaledVector(
+            movement,
+            2.5 * dt
+        );
+    }
 }
 
-// ANIMATION
 
-const clock=new THREE.Clock();
+// =====================================
+// RESET OBJECTS
+// =====================================
+
+function resetObjects() {
+
+    for (const item of objects) {
+
+        item.physics.type = CANNON.Body.DYNAMIC;
+
+        item.physics.mass = 1;
+
+        item.physics.position.copy(item.start);
+
+        item.physics.velocity.set(0, 0, 0);
+
+        item.physics.angularVelocity.set(0, 0, 0);
+
+        item.physics.quaternion.set(0, 0, 0, 1);
+
+        item.physics.updateMassProperties();
+
+        item.physics.wakeUp();
+    }
+
+    for (const hand of hands) {
+        hand.held = null;
+    }
+}
+
+document.getElementById('reset').onclick = resetObjects;
+
+
+// =====================================
+// GAME LOOP
+// =====================================
+
+const clock = new THREE.Clock();
 
 function animate() {
 
- const dt=Math.min(clock.getDelta(),.033);
+    const dt = Math.min(clock.getDelta(), 0.033);
 
- movePlayer(dt);
+    movePlayer(dt);
 
- // Update cube body below headset
+    // Update body position
 
- const headPos=new THREE.Vector3();
+    body.position.set(0, -0.58, -0.12);
 
- camera.getWorldPosition(headPos);
+    // Update both hands
 
- const headRotation=new THREE.Quaternion();
+    for (const hand of hands) {
 
- camera.getWorldQuaternion(headRotation);
+        hand.grip.updateWorldMatrix(true, false);
 
- bodyMesh.position.set(
+        const current = new THREE.Vector3();
 
-  headPos.x,
+        hand.grip.getWorldPosition(current);
 
-  headPos.y-.65,
+        // Calculate actual hand movement
 
-  headPos.z
+        if (hand.hasPrevious) {
 
- );
+            hand.velocity.subVectors(
+                current,
+                hand.previous
+            );
 
- bodyMesh.quaternion.copy(headRotation);
+            hand.velocity.multiplyScalar(
+                1 / Math.max(dt, 0.001)
+            );
+        }
 
- // Hands and throwing velocity
+        hand.previous.copy(current);
 
- for(const hand of hands) {
+        hand.hasPrevious = true;
 
-  if(!hand.ready) continue;
+        // Move held object with the hand
 
-  const current=new THREE.Vector3();
+        if (hand.held) {
 
-  hand.grip.getWorldPosition(current);
+            const item = hand.held;
 
-  if(hand.previous.lengthSq()>0) {
+            const q = new THREE.Quaternion();
 
-   hand.velocity.subVectors(current,hand.previous)
+            hand.grip.getWorldQuaternion(q);
 
-    .multiplyScalar(1/Math.max(dt,.001));
+            item.physics.position.set(
+                current.x,
+                current.y,
+                current.z
+            );
 
-  }
+            item.physics.quaternion.set(
+                q.x,
+                q.y,
+                q.z,
+                q.w
+            );
 
-  hand.previous.copy(current);
+            item.physics.velocity.set(0, 0, 0);
 
-  if(hand.held) {
+            item.physics.angularVelocity.set(0, 0, 0);
+        }
+    }
 
-   const p=hand.held.physics;
+    // Physics
 
-   const q=new THREE.Quaternion();
+    world.step(1 / 60, dt, 3);
 
-   hand.grip.getWorldQuaternion(q);
+    // Update object graphics
 
-   p.position.set(current.x,current.y,current.z);
+    for (const item of objects) {
 
-   p.quaternion.set(q.x,q.y,q.z,q.w);
+        item.mesh.position.set(
+            item.physics.position.x,
+            item.physics.position.y,
+            item.physics.position.z
+        );
 
-   p.velocity.set(0,0,0);
+        item.mesh.quaternion.set(
+            item.physics.quaternion.x,
+            item.physics.quaternion.y,
+            item.physics.quaternion.z,
+            item.physics.quaternion.w
+        );
+    }
 
-   p.angularVelocity.set(0,0,0);
-
-  }
-
- }
-
- world.step(1/60,dt,3);
-
- for(const item of objects) {
-
-  item.mesh.position.set(
-
-   item.physics.position.x,
-
-   item.physics.position.y,
-
-   item.physics.position.z
-
-  );
-
-  item.mesh.quaternion.set(
-
-   item.physics.quaternion.x,
-
-   item.physics.quaternion.y,
-
-   item.physics.quaternion.z,
-
-   item.physics.quaternion.w
-
-  );
-
- }
-
- renderer.render(scene,camera);
-
+    renderer.render(scene, camera);
 }
 
 renderer.setAnimationLoop(animate);
 
+
+// =====================================
 // ENTER VR
+// =====================================
 
-document.getElementById('start').onclick=async()=>{
+document.getElementById('start').onclick = async () => {
 
- try {
+    try {
 
-  const session=await navigator.xr.requestSession(
+        if (!navigator.xr) {
+            throw new Error(
+                "WebXR is unavailable. Use the Quest browser and HTTPS."
+            );
+        }
 
-   'immersive-vr',
+        const supported = await navigator.xr.isSessionSupported(
+            'immersive-vr'
+        );
 
-   {
+        if (!supported) {
+            throw new Error(
+                "Immersive VR is not supported by this browser."
+            );
+        }
 
-    requiredFeatures:['local-floor'],
+        const session = await navigator.xr.requestSession(
+            'immersive-vr',
+            {
+                requiredFeatures: ['local-floor'],
+                optionalFeatures: ['bounded-floor']
+            }
+        );
 
-    optionalFeatures:['bounded-floor']
+        await renderer.xr.setSession(session);
 
-   }
+        document.getElementById('menu').style.display = 'none';
 
-  );
+        document.getElementById('status').textContent =
+            'CubeLab VR | Quest Connected';
 
-  await renderer.xr.setSession(session);
+        session.addEventListener('end', () => {
 
-  document.getElementById('menu').style.display='none';
+            document.getElementById('menu').style.display = 'flex';
 
-  document.getElementById('status').textContent=
+            document.getElementById('status').textContent =
+                'CubeLab VR | Disconnected';
+        });
 
-   'CubeLab VR | Connected';
+    } catch (error) {
 
- } catch(error) {
+        document.getElementById('error').textContent =
+            error.message;
 
-  alert('Could not start VR: '+error.message);
-
- }
-
+        console.error(error);
+    }
 };
 
-window.addEventListener('resize',()=>{
 
- camera.aspect=innerWidth/innerHeight;
+// =====================================
+// RESIZE
+// =====================================
 
- camera.updateProjectionMatrix();
+window.addEventListener('resize', () => {
 
- renderer.setSize(innerWidth,innerHeight);
+    camera.aspect = innerWidth / innerHeight;
 
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(innerWidth, innerHeight);
 });
 
-if(!navigator.xr) {
-
- document.getElementById('status').textContent=
-
-  'WebXR unavailable. Open in a compatible VR browser over HTTPS.';
-
-}
-
 </script>
-
 </body>
-
 </html>
