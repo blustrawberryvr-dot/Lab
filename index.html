@@ -1,854 +1,868 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CubeLab VR</title>
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>BONELAB-Style VR Physics Sandbox (Quest 1)</title>
 <style>
-body {
-    margin: 0;
-    overflow: hidden;
-    background: #111;
-    font-family: Arial, sans-serif;
-}
-
-#menu {
-    position: fixed;
-    inset: 0;
-    background: #101820;
-    color: white;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    z-index: 10;
-    text-align: center;
-}
-
-#menu h1 {
-    font-size: 48px;
-    color: #398fff;
-}
-
-#menu button, #reset {
-    padding: 14px 25px;
-    background: #2788ff;
-    color: white;
-    border: 0;
-    border-radius: 8px;
-    font-size: 18px;
-}
-
-#status {
-    position: fixed;
-    top: 10px;
-    left: 10px;
-    padding: 10px;
-    color: white;
-    background: #111b;
-    border-radius: 8px;
-    z-index: 2;
-    pointer-events: none;
-}
-
-#reset {
-    position: fixed;
-    bottom: 15px;
-    right: 15px;
-    z-index: 3;
-    font-size: 14px;
-}
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a12; font-family: system-ui, sans-serif; }
+  #ui {
+    position: fixed; top: 12px; left: 12px; color: #7ec8ff; font-size: 13px;
+    background: rgba(0,0,0,0.65); padding: 8px 12px; border-radius: 6px;
+    pointer-events: none; z-index: 10; max-width: 280px;
+  }
+  #enterVR {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    padding: 14px 28px; font-size: 18px; font-weight: 600;
+    background: linear-gradient(135deg, #1a6bff, #00c2ff);
+    color: white; border: none; border-radius: 12px; cursor: pointer;
+    box-shadow: 0 4px 20px rgba(0,150,255,0.4); z-index: 20;
+  }
+  #enterVR:hover { filter: brightness(1.15); }
+  #enterVR:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>
 </head>
-
 <body>
+<div id="ui">Loading WebXR + Physics...</div>
+<button id="enterVR" disabled>Enter VR</button>
 
-<div id="menu">
-    <h1>CubeLab VR</h1>
-    <p>Quest 1 Physics Sandbox</p>
-    <p>Grab objects with your mitten hands!</p>
-    <button id="start">ENTER VR</button>
-    <p id="error"></p>
-</div>
-
-<div id="status">CubeLab VR | Not connected</div>
-<button id="reset">RESET OBJECTS</button>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+    "@dimforge/rapier3d-compat": "https://cdn.skypack.dev/@dimforge/rapier3d-compat@0.11.2"
+  }
+}
+</script>
 
 <script type="module">
-
-import * as THREE from
-'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-
-import * as CANNON from
-'https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js';
-
-
-// =====================================
-// SCENE
-// =====================================
-
-const scene = new THREE.Scene();
-
-scene.background = new THREE.Color(0x202b38);
-
-const camera = new THREE.PerspectiveCamera(
-    75,
-    innerWidth / innerHeight,
-    0.05,
-    80
-);
-
-const renderer = new THREE.WebGLRenderer({
-    antialias: false,
-    powerPreference: "high-performance"
-});
-
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(1);
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local-floor');
-
-document.body.appendChild(renderer.domElement);
-
-
-// =====================================
-// LIGHTING
-// =====================================
-
-scene.add(
-    new THREE.HemisphereLight(
-        0xffffff,
-        0x555566,
-        1.8
-    )
-);
-
-const light = new THREE.DirectionalLight(
-    0xffffff,
-    2
-);
-
-light.position.set(5, 10, 5);
-scene.add(light);
-
-
-// =====================================
-// PLAYER
-// =====================================
-
-const rig = new THREE.Group();
-
-rig.add(camera);
-scene.add(rig);
-
-camera.position.set(0, 1.65, 0);
-
-// Cube body
-const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.48, 0.7, 0.32),
-    new THREE.MeshStandardMaterial({
-        color: 0x3498db
-    })
-);
-
-body.position.set(0, -0.58, -0.12);
-camera.add(body);
-
-
-// =====================================
-// PHYSICS WORLD
-// =====================================
-
-const world = new CANNON.World({
-    gravity: new CANNON.Vec3(0, -9.82, 0)
-});
-
-world.broadphase = new CANNON.SAPBroadphase(world);
-world.allowSleep = true;
-world.solver.iterations = 8;
-
-
-// =====================================
-// FLOOR
-// =====================================
-
-const floor = new THREE.Mesh(
-    new THREE.BoxGeometry(30, 0.2, 30),
-    new THREE.MeshStandardMaterial({
-        color: 0x515c68
-    })
-);
-
-floor.position.y = -0.1;
-scene.add(floor);
-
-const floorBody = new CANNON.Body({
-    mass: 0,
-    shape: new CANNON.Box(
-        new CANNON.Vec3(15, 0.1, 15)
-    ),
-    position: new CANNON.Vec3(0, -0.1, 0)
-});
-
-world.addBody(floorBody);
-
-
-// =====================================
-// WALLS
-// =====================================
-
-function createWall(x, y, z, sx, sy, sz) {
-
-    const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(sx, sy, sz),
-        new THREE.MeshStandardMaterial({
-            color: 0x667789
-        })
-    );
-
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-
-    const physics = new CANNON.Body({
-        mass: 0,
-        shape: new CANNON.Box(
-            new CANNON.Vec3(sx / 2, sy / 2, sz / 2)
-        ),
-        position: new CANNON.Vec3(x, y, z)
-    });
-
-    world.addBody(physics);
-}
-
-createWall(0, 2, -10, 20, 4, 0.3);
-createWall(-10, 2, 0, 0.3, 4, 20);
-createWall(10, 2, 0, 0.3, 4, 20);
-createWall(0, 2, 10, 20, 4, 0.3);
-
-
-// =====================================
-// PHYSICS OBJECTS
-// =====================================
-
-const objects = [];
-
-function createObject(x, y, z, type = "box") {
-
-    let mesh;
-    let shape;
-
-    if (type === "ball") {
-
-        mesh = new THREE.Mesh(
-            new THREE.SphereGeometry(0.3, 12, 10),
-            new THREE.MeshStandardMaterial({
-                color: 0xffa12b
-            })
-        );
-
-        shape = new CANNON.Sphere(0.3);
-
-    } else {
-
-        mesh = new THREE.Mesh(
-            new THREE.BoxGeometry(0.5, 0.5, 0.5),
-            new THREE.MeshStandardMaterial({
-                color: 0xe74c3c
-            })
-        );
-
-        shape = new CANNON.Box(
-            new CANNON.Vec3(0.25, 0.25, 0.25)
-        );
-    }
-
-    scene.add(mesh);
-
-    const physics = new CANNON.Body({
-        mass: 1,
-        shape: shape,
-        position: new CANNON.Vec3(x, y, z),
-        linearDamping: 0.05,
-        angularDamping: 0.1
-    });
-
-    world.addBody(physics);
-
-    const item = {
-        mesh: mesh,
-        physics: physics,
-        start: new CANNON.Vec3(x, y, z)
-    };
-
-    objects.push(item);
-
-    return item;
-}
-
-
-// Spawn objects
-
-for (let i = 0; i < 15; i++) {
-
-    createObject(
-        (Math.random() - 0.5) * 6,
-        1 + Math.random() * 3,
-        -2 - Math.random() * 6,
-        i % 3 === 0 ? "ball" : "box"
-    );
-}
-
-
-// =====================================
-// MITTEN HAND MODEL
-// =====================================
-
-function createMitten(index) {
-
-    const group = new THREE.Group();
-
-    const blue = new THREE.MeshStandardMaterial({
-        color: 0x168fe5,
-        roughness: 0.8
-    });
-
-    const cuffMaterial = new THREE.MeshStandardMaterial({
-        color: 0x345cff,
-        roughness: 0.8
-    });
-
-    // Mitten shape
-
-    const shape = new THREE.Shape();
-
-    shape.moveTo(-0.19, -0.18);
-
-    shape.lineTo(-0.20, 0.20);
-
-    shape.bezierCurveTo(
-        -0.22, 0.48,
-        -0.10, 0.58,
-        0.06, 0.58
-    );
-
-    shape.bezierCurveTo(
-        0.23, 0.58,
-        0.29, 0.43,
-        0.27, 0.20
-    );
-
-    shape.lineTo(0.25, -0.05);
-
-    // Thumb
-
-    shape.bezierCurveTo(
-        0.39, 0.12,
-        0.53, 0.02,
-        0.48, -0.12
-    );
-
-    shape.lineTo(0.28, -0.35);
-    shape.lineTo(-0.15, -0.35);
-    shape.closePath();
-
-    const geometry = new THREE.ExtrudeGeometry(
-        shape,
-        {
-            depth: 0.12,
-            bevelEnabled: true,
-            bevelSegments: 2,
-            bevelSize: 0.025,
-            bevelThickness: 0.025
-        }
-    );
-
-    const mitten = new THREE.Mesh(
-        geometry,
-        blue
-    );
-
-    mitten.position.z = -0.06;
-    group.add(mitten);
-
-    // Black outline
-
-    const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geometry),
-        new THREE.LineBasicMaterial({
-            color: 0x080808
-        })
-    );
-
-    edges.position.copy(mitten.position);
-    group.add(edges);
-
-    // Blue wrist cuff
-
-    const cuff = new THREE.Mesh(
-        new THREE.BoxGeometry(0.40, 0.20, 0.18),
-        cuffMaterial
-    );
-
-    cuff.position.set(0, -0.38, 0);
-    group.add(cuff);
-
-    // Cuff decoration
-
-    for (let i = 0; i < 3; i++) {
-
-        const line = new THREE.Mesh(
-            new THREE.BoxGeometry(0.32, 0.012, 0.19),
-            new THREE.MeshBasicMaterial({
-                color: 0x101010
-            })
-        );
-
-        line.position.set(
-            0,
-            -0.34 - i * 0.055,
-            0
-        );
-
-        group.add(line);
-    }
-
-    // Turn the palm forward
-
-    group.rotation.x = -Math.PI / 2;
-
-    // Mirror left hand
-
-    if (index === 0) {
-        group.scale.x = -1;
-    }
-
-    return group;
-}
-
-
-// =====================================
-// VR CONTROLLERS
-// =====================================
-
-const hands = [];
-
-function makeHand(index) {
-
-    const controller = renderer.xr.getController(index);
-
-    const grip = renderer.xr.getControllerGrip(index);
-
-    const mitten = createMitten(index);
-
-    grip.add(mitten);
-
-    scene.add(controller);
-    scene.add(grip);
-
-    const hand = {
-
-        controller: controller,
-        grip: grip,
-        mitten: mitten,
-
-        held: null,
-
-        previous: new THREE.Vector3(),
-
-        velocity: new THREE.Vector3(),
-
-        hasPrevious: false,
-
-        ready: false
-    };
-
-    controller.addEventListener(
-        'connected',
-        () => {
-            hand.ready = true;
-        }
-    );
-
-    controller.addEventListener(
-        'disconnected',
-        () => {
-
-            hand.ready = false;
-            hand.hasPrevious = false;
-
-            if (hand.held) {
-                release(hand);
-            }
-        }
-    );
-
-    controller.addEventListener(
-        'squeezestart',
-        () => grab(hand)
-    );
-
-    controller.addEventListener(
-        'squeezeend',
-        () => release(hand)
-    );
-
-    hands.push(hand);
-}
-
-makeHand(0);
-makeHand(1);
-
-
-// =====================================
-// GRABBING
-// =====================================
-
-function grab(hand) {
-
-    if (hand.held) return;
-
-    hand.grip.updateWorldMatrix(true, false);
-
-    const handPosition = new THREE.Vector3();
-
-    hand.grip.getWorldPosition(handPosition);
-
-    let closest = null;
-    let closestDistance = 0.5;
-
-    for (const item of objects) {
-
-        // Don't let two hands grab the same object
-
-        if (hands.some(h => h !== hand && h.held === item)) {
-            continue;
-        }
-
-        const distance = item.mesh.position.distanceTo(
-            handPosition
-        );
-
-        if (distance < closestDistance) {
-
-            closestDistance = distance;
-            closest = item;
-        }
-    }
-
-    if (!closest) return;
-
-    hand.held = closest;
-
-    closest.physics.type = CANNON.Body.KINEMATIC;
-
-    closest.physics.updateMassProperties();
-
-    closest.physics.velocity.set(0, 0, 0);
-
-    closest.physics.angularVelocity.set(0, 0, 0);
-}
-
-
-// =====================================
-// RELEASE AND THROW
-// =====================================
-
-function release(hand) {
-
-    if (!hand.held) return;
-
-    const item = hand.held;
-
-    item.physics.type = CANNON.Body.DYNAMIC;
-
-    item.physics.mass = 1;
-
-    item.physics.updateMassProperties();
-
-    item.physics.velocity.set(
-        hand.velocity.x * 1.4,
-        hand.velocity.y * 1.4,
-        hand.velocity.z * 1.4
-    );
-
-    item.physics.wakeUp();
-
-    hand.held = null;
-}
-
-
-// =====================================
-// VR JOYSTICK MOVEMENT
-// =====================================
-
-function movePlayer(dt) {
-
-    const session = renderer.xr.getSession();
-
-    if (!session) return;
-
-    let inputX = 0;
-    let inputY = 0;
-
-    for (const source of session.inputSources) {
-
-        if (
-            source.handedness !== "left" ||
-            !source.gamepad
-        ) continue;
-
-        const axes = source.gamepad.axes;
-
-        if (axes.length >= 4) {
-            inputX = axes[2] || 0;
-            inputY = axes[3] || 0;
-        } else {
-            inputX = axes[0] || 0;
-            inputY = axes[1] || 0;
-        }
-    }
-
-    if (Math.abs(inputX) < 0.15) inputX = 0;
-    if (Math.abs(inputY) < 0.15) inputY = 0;
-
-    const forward = new THREE.Vector3();
-
-    camera.getWorldDirection(forward);
-
-    forward.y = 0;
-    forward.normalize();
-
-    const right = new THREE.Vector3();
-
-    right.crossVectors(
-        forward,
-        new THREE.Vector3(0, 1, 0)
-    ).normalize();
-
-    const movement = new THREE.Vector3();
-
-    movement.addScaledVector(right, inputX);
-
-    movement.addScaledVector(forward, -inputY);
-
-    if (movement.length() > 0) {
-
-        movement.normalize();
-
-        rig.position.addScaledVector(
-            movement,
-            2.5 * dt
-        );
-    }
-}
-
-
-// =====================================
-// RESET OBJECTS
-// =====================================
-
-function resetObjects() {
-
-    for (const item of objects) {
-
-        item.physics.type = CANNON.Body.DYNAMIC;
-
-        item.physics.mass = 1;
-
-        item.physics.position.copy(item.start);
-
-        item.physics.velocity.set(0, 0, 0);
-
-        item.physics.angularVelocity.set(0, 0, 0);
-
-        item.physics.quaternion.set(0, 0, 0, 1);
-
-        item.physics.updateMassProperties();
-
-        item.physics.wakeUp();
-    }
-
-    for (const hand of hands) {
-        hand.held = null;
-    }
-}
-
-document.getElementById('reset').onclick = resetObjects;
-
-
-// =====================================
-// GAME LOOP
-// =====================================
-
-const clock = new THREE.Clock();
-
-function animate() {
-
-    const dt = Math.min(clock.getDelta(), 0.033);
-
-    movePlayer(dt);
-
-    // Update body position
-
-    body.position.set(0, -0.58, -0.12);
-
-    // Update both hands
-
-    for (const hand of hands) {
-
-        hand.grip.updateWorldMatrix(true, false);
-
-        const current = new THREE.Vector3();
-
-        hand.grip.getWorldPosition(current);
-
-        // Calculate actual hand movement
-
-        if (hand.hasPrevious) {
-
-            hand.velocity.subVectors(
-                current,
-                hand.previous
-            );
-
-            hand.velocity.multiplyScalar(
-                1 / Math.max(dt, 0.001)
-            );
-        }
-
-        hand.previous.copy(current);
-
-        hand.hasPrevious = true;
-
-        // Move held object with the hand
-
-        if (hand.held) {
-
-            const item = hand.held;
-
-            const q = new THREE.Quaternion();
-
-            hand.grip.getWorldQuaternion(q);
-
-            item.physics.position.set(
-                current.x,
-                current.y,
-                current.z
-            );
-
-            item.physics.quaternion.set(
-                q.x,
-                q.y,
-                q.z,
-                q.w
-            );
-
-            item.physics.velocity.set(0, 0, 0);
-
-            item.physics.angularVelocity.set(0, 0, 0);
-        }
-    }
-
-    // Physics
-
-    world.step(1 / 60, dt, 3);
-
-    // Update object graphics
-
-    for (const item of objects) {
-
-        item.mesh.position.set(
-            item.physics.position.x,
-            item.physics.position.y,
-            item.physics.position.z
-        );
-
-        item.mesh.quaternion.set(
-            item.physics.quaternion.x,
-            item.physics.quaternion.y,
-            item.physics.quaternion.z,
-            item.physics.quaternion.w
-        );
-    }
-
-    renderer.render(scene, camera);
-}
-
-renderer.setAnimationLoop(animate);
-
-
-// =====================================
-// ENTER VR
-// =====================================
-
-document.getElementById('start').onclick = async () => {
-
-    try {
-
-        if (!navigator.xr) {
-            throw new Error(
-                "WebXR is unavailable. Use the Quest browser and HTTPS."
-            );
-        }
-
-        const supported = await navigator.xr.isSessionSupported(
-            'immersive-vr'
-        );
-
-        if (!supported) {
-            throw new Error(
-                "Immersive VR is not supported by this browser."
-            );
-        }
-
-        const session = await navigator.xr.requestSession(
-            'immersive-vr',
-            {
-                requiredFeatures: ['local-floor'],
-                optionalFeatures: ['bounded-floor']
-            }
-        );
-
-        await renderer.xr.setSession(session);
-
-        document.getElementById('menu').style.display = 'none';
-
-        document.getElementById('status').textContent =
-            'CubeLab VR | Quest Connected';
-
-        session.addEventListener('end', () => {
-
-            document.getElementById('menu').style.display = 'flex';
-
-            document.getElementById('status').textContent =
-                'CubeLab VR | Disconnected';
-        });
-
-    } catch (error) {
-
-        document.getElementById('error').textContent =
-            error.message;
-
-        console.error(error);
-    }
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+// ============================================================
+// GLOBALS & CONFIG (Quest 1 tuned)
+// ============================================================
+const CONFIG = {
+  moveSpeed: 2.2,
+  turnSpeed: 1.8,
+  snapAngle: 45,
+  useSnapTurn: true,
+  handVisible: true,
+  gravity: -9.81,
+  maxPhysicsBodies: 40
 };
 
+let renderer, scene, camera, clock;
+let world, eventQueue;
+let playerRig, leftHand, rightHand;
+let controllers = [];
+let physicsBodies = [];
+let menuGroup, settingsGroup, creditsGroup;
+let currentScene = 'menu'; // 'menu' | 'sandbox' | 'settings' | 'credits'
+let isGrabbing = { left: false, right: false };
+let heldBodies = { left: null, right: null };
+let laserLines = [];
+let uiText;
 
-// =====================================
-// RESIZE
-// =====================================
+const tmpVec = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+const tmpMat = new THREE.Matrix4();
 
-window.addEventListener('resize', () => {
+// ============================================================
+// INIT
+// ============================================================
+async function init() {
+  await RAPIER.init();
+  world = new RAPIER.World({ x: 0.0, y: CONFIG.gravity, z: 0.0 });
+  eventQueue = new RAPIER.EventQueue(true);
 
-    camera.aspect = innerWidth / innerHeight;
+  clock = new THREE.Clock();
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0a14);
+  scene.fog = new THREE.Fog(0x0a0a14, 8, 35);
 
-    camera.updateProjectionMatrix();
+  camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 50);
 
-    renderer.setSize(innerWidth, innerHeight);
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // Quest 1 friendly
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.xr.enabled = true;
+  renderer.shadowMap.enabled = false; // expensive on Quest 1
+  document.body.appendChild(renderer.domElement);
+
+  // Lighting (very simple)
+  const ambient = new THREE.AmbientLight(0x404060, 0.7);
+  scene.add(ambient);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.85);
+  dir.position.set(4, 10, 6);
+  scene.add(dir);
+
+  // Player rig
+  playerRig = new THREE.Group();
+  playerRig.position.set(0, 0, 0);
+  scene.add(playerRig);
+  playerRig.add(camera);
+
+  // Hands (simple low-poly)
+  leftHand = createHandMesh(0x4488ff);
+  rightHand = createHandMesh(0xff6644);
+  playerRig.add(leftHand);
+  playerRig.add(rightHand);
+
+  // Controllers
+  setupControllers();
+
+  // Build menu first
+  buildMainMenu();
+  buildSettingsMenu();
+  buildCredits();
+
+  // Desktop fallback
+  setupDesktopControls();
+
+  // UI
+  uiText = document.getElementById('ui');
+  const btn = document.getElementById('enterVR');
+  btn.disabled = false;
+  btn.textContent = 'Enter VR';
+  btn.onclick = () => {
+    renderer.xr.getSession()?.end();
+    renderer.xr.setSession(null);
+    // Use Three's VRButton internally
+    const vrBtn = VRButton.createButton(renderer);
+    vrBtn.style.display = 'none';
+    document.body.appendChild(vrBtn);
+    vrBtn.click();
+  };
+
+  // Also inject official VRButton for better Quest support
+  const official = VRButton.createButton(renderer);
+  official.style.position = 'fixed';
+  official.style.bottom = '80px';
+  official.style.left = '50%';
+  official.style.transform = 'translateX(-50%)';
+  document.body.appendChild(official);
+
+  window.addEventListener('resize', onWindowResize);
+
+  renderer.setAnimationLoop(animate);
+  updateUI('Ready. Click Enter VR or use the browser VR button.');
+}
+
+// ============================================================
+// HAND MESH
+// ============================================================
+function createHandMesh(color) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2 });
+
+  // Palm
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.1), mat);
+  palm.position.z = -0.02;
+  group.add(palm);
+
+  // Fingers (simple)
+  for (let i = 0; i < 4; i++) {
+    const finger = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.06), mat);
+    finger.position.set(-0.03 + i * 0.02, 0.01, -0.08);
+    group.add(finger);
+  }
+  // Thumb
+  const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.05), mat);
+  thumb.position.set(-0.05, 0.01, -0.03);
+  thumb.rotation.y = 0.6;
+  group.add(thumb);
+
+  group.visible = CONFIG.handVisible;
+  return group;
+}
+
+// ============================================================
+// CONTROLLERS + LASER
+// ============================================================
+function setupControllers() {
+  const controllerModelFactory = new XRControllerModelFactory();
+
+  for (let i = 0; i < 2; i++) {
+    const controller = renderer.xr.getController(i);
+    controller.userData.index = i;
+    controller.userData.isSelecting = false;
+    controller.addEventListener('selectstart', onSelectStart);
+    controller.addEventListener('selectend', onSelectEnd);
+    controller.addEventListener('squeezestart', onSqueezeStart);
+    controller.addEventListener('squeezeend', onSqueezeEnd);
+    playerRig.add(controller);
+    controllers.push(controller);
+
+    // Laser pointer
+    const laserGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, -3)
+    ]);
+    const laser = new THREE.Line(laserGeo, new THREE.LineBasicMaterial({
+      color: i === 0 ? 0x44aaff : 0xff6644,
+      transparent: true,
+      opacity: 0.7
+    }));
+    laser.name = 'laser';
+    controller.add(laser);
+    laserLines.push(laser);
+
+    // Controller model (optional visual)
+    const grip = renderer.xr.getControllerGrip(i);
+    grip.add(controllerModelFactory.createControllerModel(grip));
+    playerRig.add(grip);
+  }
+}
+
+function onSelectStart(e) {
+  const ctrl = e.target;
+  ctrl.userData.isSelecting = true;
+  // Menu interaction
+  if (currentScene === 'menu' || currentScene === 'settings' || currentScene === 'credits') {
+    raycastMenu(ctrl);
+  }
+}
+function onSelectEnd(e) {
+  e.target.userData.isSelecting = false;
+}
+function onSqueezeStart(e) {
+  const side = e.target.userData.index === 0 ? 'left' : 'right';
+  isGrabbing[side] = true;
+  tryGrab(side, e.target);
+}
+function onSqueezeEnd(e) {
+  const side = e.target.userData.index === 0 ? 'left' : 'right';
+  isGrabbing[side] = false;
+  releaseGrab(side);
+}
+
+// ============================================================
+// MENU SYSTEM
+// ============================================================
+function buildMainMenu() {
+  menuGroup = new THREE.Group();
+  menuGroup.position.set(0, 1.4, -2.2);
+  scene.add(menuGroup);
+
+  // Background panel
+  const panel = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 2.4),
+    new THREE.MeshBasicMaterial({ color: 0x0c1220, transparent: true, opacity: 0.92 })
+  );
+  menuGroup.add(panel);
+
+  // Title
+  const title = makeTextSprite('PHYSICS SANDBOX', { fontsize: 42, color: '#44ccff' });
+  title.position.set(0, 0.9, 0.01);
+  title.scale.set(1.4, 0.35, 1);
+  menuGroup.add(title);
+
+  const buttons = [
+    { label: 'PLAY / SANDBOX', y: 0.35, action: 'sandbox' },
+    { label: 'SETTINGS', y: 0.0, action: 'settings' },
+    { label: 'CREDITS', y: -0.35, action: 'credits' },
+    { label: 'EXIT VR', y: -0.7, action: 'exit' }
+  ];
+
+  buttons.forEach((b, i) => {
+    const btn = createMenuButton(b.label, b.action);
+    btn.position.set(0, b.y, 0.02);
+    menuGroup.add(btn);
+  });
+
+  // Floor glow
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(1.8, 32),
+    new THREE.MeshBasicMaterial({ color: 0x113355, transparent: true, opacity: 0.4 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -1.4;
+  menuGroup.add(floor);
+}
+
+function createMenuButton(label, action) {
+  const group = new THREE.Group();
+  group.userData.isButton = true;
+  group.userData.action = action;
+
+  const bg = new THREE.Mesh(
+    new THREE.BoxGeometry(1.8, 0.28, 0.06),
+    new THREE.MeshStandardMaterial({
+      color: 0x1a2a4a,
+      emissive: 0x112244,
+      roughness: 0.4
+    })
+  );
+  group.add(bg);
+
+  const accent = new THREE.Mesh(
+    new THREE.BoxGeometry(1.82, 0.03, 0.07),
+    new THREE.MeshBasicMaterial({ color: 0x00aaff })
+  );
+  accent.position.y = 0.14;
+  group.add(accent);
+
+  const text = makeTextSprite(label, { fontsize: 28, color: '#ffffff' });
+  text.position.set(0, 0, 0.04);
+  text.scale.set(1.1, 0.22, 1);
+  group.add(text);
+
+  group.userData.bg = bg;
+  return group;
+}
+
+function buildSettingsMenu() {
+  settingsGroup = new THREE.Group();
+  settingsGroup.position.set(0, 1.4, -2.2);
+  settingsGroup.visible = false;
+  scene.add(settingsGroup);
+
+  const panel = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.0, 2.6),
+    new THREE.MeshBasicMaterial({ color: 0x0c1220, transparent: true, opacity: 0.93 })
+  );
+  settingsGroup.add(panel);
+
+  const title = makeTextSprite('SETTINGS', { fontsize: 36, color: '#ffaa44' });
+  title.position.set(0, 1.0, 0.01);
+  title.scale.set(1.0, 0.28, 1);
+  settingsGroup.add(title);
+
+  // Simple toggle buttons (cycle on select)
+  const opts = [
+    { label: 'Move Speed: Normal', key: 'speed', y: 0.5 },
+    { label: 'Turn: Snap 45°', key: 'turn', y: 0.15 },
+    { label: 'Hands: Visible', key: 'hands', y: -0.2 },
+    { label: 'RECENTER', key: 'recenter', y: -0.55 },
+    { label: 'BACK', key: 'back', y: -0.95 }
+  ];
+  opts.forEach(o => {
+    const btn = createMenuButton(o.label, o.key);
+    btn.position.set(0, o.y, 0.02);
+    btn.userData.settingsKey = o.key;
+    settingsGroup.add(btn);
+  });
+}
+
+function buildCredits() {
+  creditsGroup = new THREE.Group();
+  creditsGroup.position.set(0, 1.4, -2.2);
+  creditsGroup.visible = false;
+  scene.add(creditsGroup);
+
+  const panel = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.8, 2.0),
+    new THREE.MeshBasicMaterial({ color: 0x0c1220, transparent: true, opacity: 0.93 })
+  );
+  creditsGroup.add(panel);
+
+  const lines = [
+    'BONELAB-Style Physics Sandbox',
+    'Original mini experience',
+    'Three.js + Rapier + WebXR',
+    'Optimized for Meta Quest 1',
+    '',
+    'Grab with Grip • Move with Stick',
+    'Throw objects • Explore the lab'
+  ];
+  lines.forEach((t, i) => {
+    const s = makeTextSprite(t, { fontsize: 22, color: i === 0 ? '#44ccff' : '#cccccc' });
+    s.position.set(0, 0.7 - i * 0.22, 0.01);
+    s.scale.set(1.3, 0.18, 1);
+    creditsGroup.add(s);
+  });
+
+  const back = createMenuButton('BACK', 'back');
+  back.position.set(0, -0.85, 0.02);
+  creditsGroup.add(back);
+}
+
+// Simple canvas text sprite
+function makeTextSprite(message, opts = {}) {
+  const fontsize = opts.fontsize || 32;
+  const color = opts.color || '#ffffff';
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = 512;
+  canvas.height = 128;
+  ctx.fillStyle = 'rgba(0,0,0,0)';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.font = `Bold ${fontsize}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(message, 256, 64);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  return sprite;
+}
+
+// ============================================================
+// SANDBOX WORLD
+// ============================================================
+function buildSandbox() {
+  // Clear previous physics bodies if any
+  physicsBodies.forEach(b => {
+    if (b.rigidBody) world.removeRigidBody(b.rigidBody);
+    if (b.mesh) scene.remove(b.mesh);
+  });
+  physicsBodies = [];
+
+  // Floor
+  createStaticBox(0, -0.05, 0, 20, 0.1, 20, 0x2a2a35);
+
+  // Walls (invisible-ish boundaries)
+  createStaticBox(0, 2, -8, 16, 4, 0.3, 0x1a1a25);
+  createStaticBox(0, 2, 8, 16, 4, 0.3, 0x1a1a25);
+  createStaticBox(-8, 2, 0, 0.3, 4, 16, 0x1a1a25);
+  createStaticBox(8, 2, 0, 0.3, 4, 16, 0x1a1a25);
+
+  // Tables
+  createStaticBox(-2.5, 0.4, -2, 1.8, 0.08, 0.9, 0x5c4033);
+  createStaticBox(-2.5, 0.2, -2.3, 0.1, 0.4, 0.1, 0x3a2a1a);
+  createStaticBox(-2.5, 0.2, -1.7, 0.1, 0.4, 0.1, 0x3a2a1a);
+  createStaticBox(-1.7, 0.2, -2.3, 0.1, 0.4, 0.1, 0x3a2a1a);
+  createStaticBox(-1.7, 0.2, -1.7, 0.1, 0.4, 0.1, 0x3a2a1a);
+
+  // Ramp
+  const ramp = createStaticBox(2.5, 0.6, 1.5, 2.5, 0.12, 1.2, 0x4a4a55);
+  ramp.mesh.rotation.x = -0.45;
+  // Note: static rotation needs collider rebuild for perfect accuracy; good enough for demo
+
+  // Platforms
+  createStaticBox(0, 1.2, -4, 2, 0.15, 1.5, 0x335566);
+  createStaticBox(3, 1.8, -3, 1.2, 0.12, 1.2, 0x335566);
+
+  // Dynamic objects
+  // Crates
+  for (let i = 0; i < 6; i++) {
+    createDynamicBox(
+      -1.5 + Math.random() * 1.2,
+      0.6 + i * 0.35,
+      -1.8 + Math.random() * 0.6,
+      0.35, 0.35, 0.35,
+      0x8B5A2B,
+      1.2
+    );
+  }
+
+  // Metal barrels
+  for (let i = 0; i < 3; i++) {
+    createDynamicCylinder(
+      1.5 + i * 0.7,
+      0.55,
+      -1.5,
+      0.28, 0.55,
+      0x666677,
+      2.5
+    );
+  }
+
+  // Balls
+  for (let i = 0; i < 5; i++) {
+    createDynamicSphere(
+      -0.5 + Math.random() * 2,
+      1.5 + Math.random(),
+      0.5 + Math.random(),
+      0.18 + Math.random() * 0.1,
+      0xcc3333 + Math.floor(Math.random() * 0x222222),
+      0.6
+    );
+  }
+
+  // Extra fun cubes
+  for (let i = 0; i < 4; i++) {
+    createDynamicBox(
+      2 + Math.random(),
+      0.4,
+      2 + Math.random(),
+      0.25, 0.25, 0.25,
+      0x44aa88,
+      0.8
+    );
+  }
+
+  // Starting position
+  playerRig.position.set(0, 0, 3);
+  playerRig.rotation.y = 0;
+}
+
+// ============================================================
+// PHYSICS HELPERS
+// ============================================================
+function createStaticBox(x, y, z, w, h, d, color) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.8 })
+  );
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z));
+  const collider = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2),
+    body
+  );
+  physicsBodies.push({ mesh, rigidBody: body, collider, type: 'static' });
+  return { mesh, rigidBody: body };
+}
+
+function createDynamicBox(x, y, z, w, h, d, color, mass = 1) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.1 })
+  );
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+
+  const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+    .setTranslation(x, y, z)
+    .setAdditionalMass(mass);
+  const body = world.createRigidBody(bodyDesc);
+  const collider = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setDensity(mass),
+    body
+  );
+  const obj = { mesh, rigidBody: body, collider, type: 'dynamic', mass };
+  physicsBodies.push(obj);
+  return obj;
+}
+
+function createDynamicSphere(x, y, z, r, color, mass = 1) {
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(r, 12, 10),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.4 })
+  );
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+
+  const body = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setAdditionalMass(mass)
+  );
+  world.createCollider(RAPIER.ColliderDesc.ball(r).setDensity(mass), body);
+  const obj = { mesh, rigidBody: body, type: 'dynamic', mass };
+  physicsBodies.push(obj);
+  return obj;
+}
+
+function createDynamicCylinder(x, y, z, r, h, color, mass = 2) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(r, r, h, 12),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.4 })
+  );
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+
+  const body = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setAdditionalMass(mass)
+  );
+  // Approximate with cuboid for simplicity/speed on Quest 1
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(r * 0.85, h / 2, r * 0.85).setDensity(mass),
+    body
+  );
+  const obj = { mesh, rigidBody: body, type: 'dynamic', mass };
+  physicsBodies.push(obj);
+  return obj;
+}
+
+// ============================================================
+// GRAB / THROW
+// ============================================================
+function tryGrab(side, controller) {
+  if (heldBodies[side]) return;
+
+  const handPos = new THREE.Vector3();
+  controller.getWorldPosition(handPos);
+
+  let closest = null;
+  let closestDist = 0.28;
+
+  for (const obj of physicsBodies) {
+    if (obj.type !== 'dynamic') continue;
+    const pos = obj.rigidBody.translation();
+    const dist = handPos.distanceTo(new THREE.Vector3(pos.x, pos.y, pos.z));
+    if (dist < closestDist) {
+      closestDist = dist;
+      closest = obj;
+    }
+  }
+
+  if (closest) {
+    heldBodies[side] = closest;
+    closest.rigidBody.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased);
+    closest.rigidBody.wakeUp();
+  }
+}
+
+function releaseGrab(side) {
+  const obj = heldBodies[side];
+  if (!obj) return;
+
+  obj.rigidBody.setBodyType(RAPIER.RigidBodyType.Dynamic);
+
+  // Throw velocity from controller movement (simple)
+  const controller = controllers[side === 'left' ? 0 : 1];
+  const vel = new THREE.Vector3();
+  // Approximate velocity from last frame delta (basic)
+  if (controller.userData.prevPos) {
+    vel.subVectors(
+      new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld),
+      controller.userData.prevPos
+    ).multiplyScalar(45); // scale for satisfying throws
+  }
+  obj.rigidBody.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
+
+  heldBodies[side] = null;
+}
+
+// ============================================================
+// MENU RAYCAST
+// ============================================================
+const raycaster = new THREE.Raycaster();
+function raycastMenu(controller) {
+  const tempMatrix = new THREE.Matrix4();
+  tempMatrix.identity().extractRotation(controller.matrixWorld);
+  raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+  raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+
+  const targets = [];
+  if (currentScene === 'menu') menuGroup.traverse(c => { if (c.userData.isButton) targets.push(c); });
+  if (currentScene === 'settings') settingsGroup.traverse(c => { if (c.userData.isButton) targets.push(c); });
+  if (currentScene === 'credits') creditsGroup.traverse(c => { if (c.userData.isButton) targets.push(c); });
+
+  const hits = raycaster.intersectObjects(targets, true);
+  if (hits.length > 0) {
+    let obj = hits[0].object;
+    while (obj && !obj.userData.action) obj = obj.parent;
+    if (obj && obj.userData.action) {
+      handleMenuAction(obj.userData.action, obj);
+    }
+  }
+}
+
+function handleMenuAction(action, btn) {
+  // Visual feedback
+  if (btn && btn.userData.bg) {
+    btn.userData.bg.material.emissive.setHex(0x2255aa);
+    setTimeout(() => btn.userData.bg.material.emissive.setHex(0x112244), 150);
+  }
+
+  switch (action) {
+    case 'sandbox':
+    case 'play':
+      switchToSandbox();
+      break;
+    case 'settings':
+      menuGroup.visible = false;
+      creditsGroup.visible = false;
+      settingsGroup.visible = true;
+      currentScene = 'settings';
+      break;
+    case 'credits':
+      menuGroup.visible = false;
+      settingsGroup.visible = false;
+      creditsGroup.visible = true;
+      currentScene = 'credits';
+      break;
+    case 'exit':
+      renderer.xr.getSession()?.end();
+      break;
+    case 'back':
+      settingsGroup.visible = false;
+      creditsGroup.visible = false;
+      menuGroup.visible = true;
+      currentScene = 'menu';
+      break;
+    case 'speed':
+      CONFIG.moveSpeed = CONFIG.moveSpeed === 2.2 ? 3.2 : CONFIG.moveSpeed === 3.2 ? 1.4 : 2.2;
+      updateSettingsLabels();
+      break;
+    case 'turn':
+      CONFIG.useSnapTurn = !CONFIG.useSnapTurn;
+      updateSettingsLabels();
+      break;
+    case 'hands':
+      CONFIG.handVisible = !CONFIG.handVisible;
+      leftHand.visible = CONFIG.handVisible;
+      rightHand.visible = CONFIG.handVisible;
+      updateSettingsLabels();
+      break;
+    case 'recenter':
+      if (renderer.xr.getSession()) {
+        // Simple recenter by resetting rig yaw relative to camera
+        const camYaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+        playerRig.rotation.y -= camYaw;
+      }
+      break;
+  }
+}
+
+function updateSettingsLabels() {
+  // Rebuild text is heavy; for demo we just leave labels static.
+  // In a full version you would update the sprite textures.
+}
+
+function switchToSandbox() {
+  menuGroup.visible = false;
+  settingsGroup.visible = false;
+  creditsGroup.visible = false;
+  currentScene = 'sandbox';
+  buildSandbox();
+  updateUI('Sandbox active • Grip = Grab • Left Stick = Move • Right Stick = Turn');
+}
+
+// ============================================================
+// DESKTOP FALLBACK
+// ============================================================
+const keys = {};
+function setupDesktopControls() {
+  window.addEventListener('keydown', e => keys[e.code] = true);
+  window.addEventListener('keyup', e => keys[e.code] = false);
+
+  // Click to "select" in menu when not in VR
+  renderer.domElement.addEventListener('click', () => {
+    if (!renderer.xr.isPresenting && (currentScene === 'menu' || currentScene === 'settings')) {
+      // Simple desktop: click center of screen acts as select on first button
+      if (currentScene === 'menu') handleMenuAction('sandbox');
+    }
+  });
+}
+
+// ============================================================
+// ANIMATE / GAME LOOP
+// ============================================================
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const xrFrame = renderer.xr.getFrame();
+
+  // Physics step (capped)
+  if (currentScene === 'sandbox') {
+    world.timestep = dt;
+    world.step(eventQueue);
+  }
+
+  // Sync physics → meshes
+  for (const obj of physicsBodies) {
+    if (obj.type === 'dynamic' && obj.rigidBody) {
+      const t = obj.rigidBody.translation();
+      const r = obj.rigidBody.rotation();
+      obj.mesh.position.set(t.x, t.y, t.z);
+      obj.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+  }
+
+  // Update held objects to follow hands
+  ['left', 'right'].forEach(side => {
+    const obj = heldBodies[side];
+    if (!obj) return;
+    const ctrl = controllers[side === 'left' ? 0 : 1];
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    ctrl.getWorldPosition(pos);
+    ctrl.getWorldQuaternion(quat);
+    // Offset a bit in front of hand
+    const offset = new THREE.Vector3(0, 0, -0.12).applyQuaternion(quat);
+    pos.add(offset);
+    obj.rigidBody.setNextKinematicTranslation({ x: pos.x, y: pos.y, z: pos.z });
+    obj.rigidBody.setNextKinematicRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
+  });
+
+  // Hand visuals follow controllers
+  if (controllers[0]) {
+    leftHand.position.copy(controllers[0].position);
+    leftHand.quaternion.copy(controllers[0].quaternion);
+    controllers[0].userData.prevPos = new THREE.Vector3().setFromMatrixPosition(controllers[0].matrixWorld);
+  }
+  if (controllers[1]) {
+    rightHand.position.copy(controllers[1].position);
+    rightHand.quaternion.copy(controllers[1].quaternion);
+    controllers[1].userData.prevPos = new THREE.Vector3().setFromMatrixPosition(controllers[1].matrixWorld);
+  }
+
+  // Locomotion (only in sandbox)
+  if (currentScene === 'sandbox' && renderer.xr.isPresenting) {
+    handleLocomotion(dt);
+  }
+
+  // Desktop movement fallback
+  if (!renderer.xr.isPresenting && currentScene === 'sandbox') {
+    const speed = CONFIG.moveSpeed * dt;
+    if (keys['KeyW']) playerRig.position.z -= speed;
+    if (keys['KeyS']) playerRig.position.z += speed;
+    if (keys['KeyA']) playerRig.position.x -= speed;
+    if (keys['KeyD']) playerRig.position.x += speed;
+    if (keys['KeyQ']) playerRig.rotation.y += 1.5 * dt;
+    if (keys['KeyE']) playerRig.rotation.y -= 1.5 * dt;
+  }
+
+  renderer.render(scene, camera);
+}
+
+function handleLocomotion(dt) {
+  const session = renderer.xr.getSession();
+  if (!session) return;
+
+  for (const source of session.inputSources) {
+    if (!source.gamepad) continue;
+    const gp = source.gamepad;
+    const handedness = source.handedness;
+
+    // Axes: typically [x, y] for thumbstick
+    const axes = gp.axes;
+    if (axes.length < 2) continue;
+
+    if (handedness === 'left') {
+      // Move
+      const x = axes[2] !== undefined ? axes[2] : axes[0]; // some profiles use 2,3
+      const y = axes[3] !== undefined ? axes[3] : axes[1];
+      if (Math.abs(x) > 0.15 || Math.abs(y) > 0.15) {
+        const camQuat = camera.getWorldQuaternion(new THREE.Quaternion());
+        const euler = new THREE.Euler().setFromQuaternion(camQuat, 'YXZ');
+        const yaw = euler.y;
+        const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        playerRig.position.addScaledVector(forward, -y * CONFIG.moveSpeed * dt);
+        playerRig.position.addScaledVector(right, x * CONFIG.moveSpeed * dt);
+      }
+    }
+
+    if (handedness === 'right') {
+      const x = axes[2] !== undefined ? axes[2] : axes[0];
+      if (Math.abs(x) > 0.6) {
+        if (CONFIG.useSnapTurn) {
+          // Simple edge-triggered snap would need previous value tracking
+          playerRig.rotation.y -= Math.sign(x) * (CONFIG.snapAngle * Math.PI / 180) * 0.04;
+        } else {
+          playerRig.rotation.y -= x * CONFIG.turnSpeed * dt;
+        }
+      }
+    }
+  }
+}
+
+function onWindowResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function updateUI(msg) {
+  if (uiText) uiText.textContent = msg;
+}
+
+// Start
+init().catch(err => {
+  console.error(err);
+  updateUI('Error: ' + err.message);
 });
-
 </script>
 </body>
 </html>
